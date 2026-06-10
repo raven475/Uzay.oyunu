@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Uzayda Kaçış: Meteor Fırtınası</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #050510;
+            color: white;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            overflow: hidden;
+        }
+
+        h1 {
+            margin: 5px 0;
+            font-size: 24px;
+            letter-spacing: 2px;
+            text-shadow: 0 0 10px #00d2ff;
+        }
+
+        #game-container {
+            position: relative;
+            width: 400px;
+            height: 600px;
+            border: 4px solid #3a3d52;
+            border-radius: 8px;
+            box-shadow: 0 0 20px rgba(0, 210, 255, 0.3);
+            background: radial-gradient(circle, #0f172a 0%, #020617 100%);
+            overflow: hidden;
+        }
+
+        #ui-layer {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            right: 10px;
+            display: flex;
+            justify-content: space-between;
+            font-size: 18px;
+            font-weight: bold;
+            z-index: 10;
+            text-shadow: 1px 1px 3px black;
+        }
+
+        #game-over-screen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(5, 5, 15, 0.85);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 20;
+        }
+
+        .btn {
+            background: linear-gradient(45deg, #00d2ff, #0066ff);
+            border: none;
+            color: white;
+            padding: 12px 24px;
+            font-size: 18px;
+            font-weight: bold;
+            border-radius: 25px;
+            cursor: pointer;
+            box-shadow: 0 4px 15px rgba(0, 210, 255, 0.4);
+            transition: transform 0.1s, opacity 0.2s;
+            margin-top: 15px;
+        }
+
+        .btn:hover {
+            transform: scale(1.05);
+        }
+
+        .controls-info {
+            margin-top: 10px;
+            font-size: 14px;
+            color: #94a3b8;
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>METEOR FIRTINASI</h1>
+    
+    <div id="game-container">
+        <!-- Skor ve Can Göstergesi -->
+        <div id="ui-layer">
+            <div id="score-display">Skor: 0</div>
+            <div id="lives-display">Can: ❤️❤️❤️</div>
+        </div>
+
+        <!-- Oyun Alanı (Canvas) -->
+        <canvas id="gameCanvas" width="400" height="600"></canvas>
+
+        <!-- Oyun Bitti / Başla Ekranı -->
+        <div id="game-over-screen">
+            <h2 id="screen-title" style="font-size: 28px; margin-bottom: 5px; text-align:center;">Uzay Macerası</h2>
+            <p id="final-score" style="margin: 5px 0; color: #00d2ff; font-weight: bold;"></p>
+            <button id="start-btn" class="btn">OYUNA BAŞLA</button>
+        </div>
+    </div>
+
+    <div class="controls-info">
+        Yön Tuşları (← / →) veya Fare / Dokunmatik ile gemiyi hareket ettir.
+    </div>
+
+<script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const gameOverScreen = document.getElementById('game-over-screen');
+    const startBtn = document.getElementById('start-btn');
+    const screenTitle = document.getElementById('screen-title');
+    const finalScore = document.getElementById('final-score');
+    const scoreDisplay = document.getElementById('score-display');
+    const livesDisplay = document.getElementById('lives-display');
+
+    // Oyun Durumu variables
+    let gameActive = false;
+    let score = 0;
+    let lives = 3;
+    let meteorSpawnTimer = 0;
+    let speedMultiplier = 1;
+
+    // Kontroller
+    let keys = { ArrowLeft: false, ArrowRight: false };
+
+    // Gemi Nesnesi
+    const player = {
+        x: 180,
+        y: 500,
+        width: 40,
+        height: 45,
+        speed: 7,
+        draw: function() {
+            // Uzay gemisi tasarımı (Klasik roket üçgeni ve kanatları)
+            ctx.fillStyle = '#00d2ff';
+            ctx.beginPath();
+            ctx.moveTo(this.x + this.width / 2, this.y); // Burun
+            ctx.lineTo(this.x + this.width, this.y + this.height); // Sağ kanat altı
+            ctx.lineTo(this.x + this.width * 0.8, this.y + this.height * 0.8);
+            ctx.lineTo(this.x + this.width * 0.2, this.y + this.height * 0.8);
+            ctx.lineTo(this.x, this.y + this.height); // Sol kanat altı
+            ctx.closePath();
+            ctx.fill();
+
+            // Gemi Motor Ateşi
+            if (gameActive) {
+                ctx.fillStyle = Math.random() > 0.5 ? '#ff4500' : '#ffaa00';
+                ctx.beginPath();
+                ctx.moveTo(this.x + this.width * 0.3, this.y + this.height * 0.8);
+                ctx.lineTo(this.x + this.width / 2, this.y + this.height + (Math.random() * 15));
+                ctx.lineTo(this.x + this.width * 0.7, this.y + this.height * 0.8);
+                ctx.closePath();
+                ctx.fill();
+            }
+
+            // Kokpit camı
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath();
+            ctx.arc(this.x + this.width / 2, this.y + this.height * 0.4, 4, 0, Math.PI * 2);
+            ctx.fill();
+        }
+    };
+
+    // Meteor Dizisi
+    let meteors = [];
+
+    // Yıldız Arka Planı (Görsel derinlik için)
+    let stars = [];
+    for (let i = 0; i < 50; i++) {
+        stars.push({
+            x: Math.random() * canvas.width,
+            y: Math.random() * canvas.height,
+            size: Math.random() * 2,
+            speed: Math.random() * 2 + 1
+        });
+    }
+
+    // Dinamik Yıldızları Çizme
+    function drawStars() {
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+        stars.forEach(star => {
+            ctx.fillRect(star.x, star.y, star.size, star.size);
+            if (gameActive) {
+                star.y += star.speed;
+                if (star.y > canvas.height) {
+                    star.y = 0;
+                    star.x = Math.random() * canvas.width;
+                }
+            }
+        });
+    }
+
+    // Meteor Sınıfı
+    class Meteor {
+        constructor() {
+            this.size = Math.random() * 25 + 15; // 15px ile 40px arası
+            this.x = Math.random() * (canvas.width - this.size);
+            this.y = -this.size;
+            this.speed = (Math.random() * 3 + 2) * speedMultiplier;
+            this.color = `hsl(${Math.random() * 20 + 15}, 70%, ${Math.random() * 20 + 40}%)`; // Taş tonları (Kahverengi/Turuncu)
+            this.rotation = Math.random() * Math.PI;
+            this.rotationSpeed = Math.random() * 0.04 - 0.02;
+        }
+
+        update() {
+            this.y += this.speed;
+            this.rotation += this.rotationSpeed;
+        }
+
+        draw() {
+            ctx.save();
+            ctx.translate(this.x + this.size/2, this.y + this.size/2);
+            ctx.rotate(this.rotation);
+            ctx.fillStyle = this.color;
+            
+            // Köşeli meteor çizimi
+            ctx.beginPath();
+            const points = 6;
+            for (let i = 0; i < points; i++) {
+                const angle = (i / points) * Math.PI * 2;
+                const r = (this.size / 2) * (0.8 + Math.random() * 0.2); // Pürüzlü yüzey efekti
+                const x = Math.cos(angle) * r;
+                const y = Math.sin(angle) * r;
+                if (i === 0) ctx.moveTo(x, y);
+                else ctx.lineTo(x, y);
+            }
+            ctx.closePath();
+            ctx.fill();
+            
+            // Krater detayı
+            ctx.fillStyle = 'rgba(0,0,0,0.15)';
+            ctx.beginPath();
+            ctx.arc(-this.size*0.15, -this.size*0.15, this.size*0.15, 0, Math.PI*2);
+            ctx.fill();
+
+            ctx.restore();
+        }
+    }
+
+    // Tuş Dinleyicileri
+    window.addEventListener('keydown', e => { if (e.key in keys) keys[e.key] = true; });
+    window.addEventListener('keyup', e => { if (e.key in keys) keys[e.key] = false; });
+
+    // Fare ve Dokunmatik Kontrolü
+    canvas.addEventListener('mousemove', e => {
+        if (!gameActive) return;
+        const rect = canvas.getBoundingClientRect();
+        const rootX = e.clientX - rect.left;
+        player.x = rootX - player.width / 2;
+        
+        // Sınırları Koruma
+        if (player.x < 0) player.x = 0;
+        if (player.x > canvas.width - player.width) player.x = canvas.width - player.width;
+    });
+
+    canvas.addEventListener('touchmove', e => {
+        if (!gameActive) return;
+        const rect = canvas.getBoundingClientRect();
+        const rootX = e.touches[0].clientX - rect.left;
+        player.x = rootX - player.width / 2;
+        
+        if (player.x < 0) player.x = 0;
+        if (player.x > canvas.width - player.width) player.x = canvas.width - player.width;
+        e.preventDefault();
+    }, { passive: false });
+
+    // AABB Çarpışma Testi
+    function checkCollision(rect1, rect2) {
+        return rect1.x < rect2.x + rect2.size &&
+               rect1.x + rect1.width > rect2.x &&
+               rect1.y < rect2.y + rect2.size &&
+               rect1.y + rect1.height > rect2.y;
+    }
+
+    // Arayüz Güncelleme
+    function updateUI() {
+        scoreDisplay.textContent = `Skor: ${Math.floor(score)}`;
+        livesDisplay.textContent = `Can: ${'❤️'.repeat(lives)}`;
+    }
+
+    // Oyunu Sıfırla ve Başlat
+    function startGame() {
+        score = 0;
+        lives = 3;
+        speedMultiplier = 1;
+        meteors = [];
+        player.x = 180;
+        gameActive = true;
+        gameOverScreen.style.display = 'none';
+        updateUI();
+    }
+
+    // Oyun Bitti
+    function gameOver() {
+        gameActive = false;
+        gameOverScreen.style.display = 'flex';
+        screenTitle.textContent = "OYUN BİTTİ";
+        screenTitle.style.color = "#ff4500";
+        finalScore.textContent = `Toplam Skorun: ${Math.floor(score)}`;
+        startBtn.textContent = "TEKRAR DENE";
+    }
+
+    // Ana Oyun Döngüsü
+    function gameLoop() {
+        // Ekranı temizle
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        // Arka plan yıldızları
+        drawStars();
+
+        if (gameActive) {
+            // Skor artışı ve Zorluk Ayarı
+            score += 0.1;
+            speedMultiplier = 1 + (score / 150); // Oyun ilerledikçe hızlanır
+            updateUI();
+
+            // Klavye ile Hareket
+            if (keys.ArrowLeft && player.x > 0) player.x -= player.speed;
+            if (keys.ArrowRight && player.x < canvas.width - player.width) player.x += player.speed;
+
+            // Meteor Ekleme Zamanlaması
+            meteorSpawnTimer++;
+            const spawnInterval = Math.max(15, 40 - Math.floor(score / 50)); // Gitgide daha sık gelirler
+            if (meteorSpawnTimer >= spawnInterval) {
+                meteors.push(new Meteor());
+                meteorSpawnTimer = 0;
+            }
+
+            // Meteorları Güncelle ve Çiz
+            for (let i = meteors.length - 1; i >= 0; i--) {
+                meteors[i].update();
+                meteors[i].draw();
+
+                // Çarpışma Kontrolü
+                if (checkCollision(player, meteors[i])) {
+                    // Patlama efekti (Ekranı sarsma veya flaş)
+                    ctx.fillStyle = 'rgba(255, 0, 0, 0.4)';
+                    ctx.fillRect(0, 0, canvas.width, canvas.height);
+                    
+                    lives--;
+                    meteors.splice(i, 1); // Çarpan meteoru yok et
+                    
+                    if (lives <= 0) {
+                        gameOver();
+                    }
+                    continue;
+                }
+
+                // Ekrandan çıkan meteorları sil
+                if (meteors[i].y > canvas.height) {
+                    meteors.splice(i, 1);
+                }
+            }
+        }
+
+        // Oyuncuyu çiz
+        player.draw();
+
+        requestAnimationFrame(gameLoop);
+    }
+
+    // Buton Tetikleyici
+    startBtn.addEventListener('click', startGame);
+
+    // İlk çizim döngüsünü başlat
+    gameLoop();
+</script>
+
+</body>
+</html>
